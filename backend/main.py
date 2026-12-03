@@ -2,17 +2,36 @@
 import os
 import base64
 import httpx
+import sqlite3
+import hashlib
+import hmac
+import secrets
+import json
+import time
 
+from pathlib import Path
+from datetime import datetime, timezone
 from dotenv import load_dotenv
-from fastapi import FastAPI, HTTPException, UploadFile, File
+from fastapi import FastAPI, HTTPException, UploadFile, File, Header
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel
 
-# تحميل متغيرات البيئة
-load_dotenv()
+# =========================
+# إعدادات المشروع
+# =========================
+
+BASE_DIR = Path(__file__).resolve().parent
+load_dotenv(BASE_DIR / ".env")
 
 API_KEY = os.getenv("GEMINI_API_KEY")
 MODEL = os.getenv("GEMINI_MODEL", "gemini-3.5-flash-lite")
+
+ADMIN_EMAIL = os.getenv("ADMIN_EMAIL", "").strip().lower()
+ADMIN_PASSWORD = os.getenv("ADMIN_PASSWORD", "")
+SECRET_KEY = os.getenv("AFA_SECRET_KEY", "")
+
+DATABASE = BASE_DIR / "afa_users.db"
+
 GEMINI_URL = (
     f"https://generativelanguage.googleapis.com/v1beta/"
     f"models/{MODEL}:generateContent"
@@ -21,17 +40,184 @@ GEMINI_URL = (
 app = FastAPI(
     title="AFA - AI For Agriculture",
     description="مساعد زراعي ذكي باستخدام الذكاء الاصطناعي",
-    version="1.0.0"
+    version="2.0.0"
 )
 
-# إعداد الاتصال مع الواجهة الأمامية
 app.add_middleware(
     CORSMiddleware,
     allow_origins=["*"],
-    allow_credentials=True,
+    allow_credentials=False,
     allow_methods=["*"],
     allow_headers=["*"],
 )
+
+# =========================
+# قاعدة بيانات المستخدمين
+# =========================
+
+def get_db():
+    connection = sqlite3.connect(DATABASE)
+    connection.row_factory = sqlite3.Row
+    return connection
+
+
+def initialize_database():
+    with get_db() as db:
+        db.execute("""
+            CREATE TABLE IF NOT EXISTS users (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                name TEXT NOT NULL,
+                email TEXT UNIQUE NOT NULL,
+                password_hash TEXT NOT NULL,
+                created_at TEXT NOT NULL,
+                last_login TEXT
+            )
+        """)
+
+
+initialize_database()
+
+
+def current_time():
+    return datetime.now(timezone.utc).isoformat()
+
+
+# =========================
+# تشفير كلمات المرور
+# =========================
+
+def hash_password(password):
+    salt = secrets.token_bytes(16)
+
+    hashed = hashlib.pbkdf2_hmac(
+        "sha256",
+        password.encode("utf-8"),
+        salt,
+        310000
+    )
+
+    return (
+        base64.b64encode(salt).decode()
+        + "$"
+        + base64.b64encode(hashed).decode()
+    )
+
+
+def verify_password(password, stored_hash):
+    try:
+        salt_text, hash_text = stored_hash.split("$")
+
+        salt = base64.b64decode(salt_text)
+        expected = base64.b64decode(hash_text)
+
+        actual = hashlib.pbkdf2_hmac(
+            "sha256",
+            password.encode("utf-8"),
+            salt,
+            310000
+        )
+
+        return hmac.compare_digest(actual, expected)
+
+    except Exception:
+        return False
+
+
+# =========================
+# نظام تسجيل الدخول
+# =========================
+
+def create_token(email, role):
+    if not SECRET_KEY:
+        raise HTTPException(
+            status_code=500,
+            detail="AFA_SECRET_KEY غير موجود في ملف .env"
+        )
+
+    payload = {
+        "email": email,
+        "role": role,
+        "expires": int(time.time()) + (7 * 24 * 60 * 60)
+    }
+
+    encoded = base64.urlsafe_b64encode(
+        json.dumps(payload).encode()
+    ).decode().rstrip("=")
+
+    signature = hmac.new(
+        SECRET_KEY.encode(),
+        encoded.encode(),
+        hashlib.sha256
+    ).hexdigest()
+
+    return encoded + "." + signature
+
+
+def verify_token(token):
+    try:
+        encoded, signature = token.split(".")
+
+        expected_signature = hmac.new(
+            SECRET_KEY.encode(),
+            encoded.encode(),
+            hashlib.sha256
+        ).hexdigest()
+
+        if not hmac.compare_digest(signature, expected_signature):
+            raise ValueError("Invalid signature")
+
+        padded = encoded + "=" * (-len(encoded) % 4)
+
+        payload = json.loads(
+            base64.urlsafe_b64decode(padded)
+        )
+
+        if payload["expires"] < int(time.time()):
+            raise ValueError("Expired token")
+
+        return payload
+
+    except Exception:
+        raise HTTPException(
+            status_code=401,
+            detail="تسجيل الدخول مطلوب أو انتهت الجلسة."
+        )
+
+
+def get_current_user(authorization):
+    if not authorization or not authorization.startswith("Bearer "):
+        raise HTTPException(
+            status_code=401,
+            detail="يجب تسجيل الدخول أولاً."
+        )
+
+    token = authorization.replace("Bearer ", "", 1)
+    return verify_token(token)
+
+
+# =========================
+# نماذج البيانات
+# =========================
+
+class RegisterRequest(BaseModel):
+    name: str
+    email: str
+    password: str
+
+
+class LoginRequest(BaseModel):
+    email: str
+    password: str
+
+
+class ChatRequest(BaseModel):
+    message: str
+    history: list = []
+
+
+# =========================
+# إعداد Gemini
+# =========================
 
 SYSTEM_PROMPT = """
 أنت AFA، مساعد زراعي ذكي ومتخصص في الزراعة.
@@ -54,10 +240,6 @@ SYSTEM_PROMPT = """
 - إذا كان السؤال خارج مجال الزراعة، وضح تخصصك بلطف.
 """
 
-class ChatRequest(BaseModel):
-    message: str
-    history: list = []
-
 
 async def ask_gemini(contents):
     if not API_KEY:
@@ -68,9 +250,7 @@ async def ask_gemini(contents):
 
     payload = {
         "system_instruction": {
-            "parts": [
-                {"text": SYSTEM_PROMPT}
-            ]
+            "parts": [{"text": SYSTEM_PROMPT}]
         },
         "contents": contents,
         "generationConfig": {
@@ -97,11 +277,7 @@ async def ask_gemini(contents):
 
         data = response.json()
 
-        answer = (
-            data["candidates"][0]["content"]["parts"][0]["text"]
-        )
-
-        return answer
+        return data["candidates"][0]["content"]["parts"][0]["text"]
 
     except httpx.TimeoutException:
         raise HTTPException(
@@ -122,7 +298,10 @@ async def ask_gemini(contents):
         )
 
 
+# =========================
 # الصفحة الرئيسية
+# =========================
+
 @app.get("/")
 async def home():
     return {
@@ -131,7 +310,6 @@ async def home():
     }
 
 
-# اختبار السيرفر
 @app.get("/api/health")
 async def health():
     return {
@@ -140,7 +318,192 @@ async def health():
     }
 
 
+# =========================
+# إنشاء حساب
+# =========================
+
+@app.post("/api/auth/register")
+async def register(request: RegisterRequest):
+
+    name = request.name.strip()
+    email = request.email.strip().lower()
+
+    if not name or len(name) > 80:
+        raise HTTPException(
+            status_code=400,
+            detail="اكتب اسماً صحيحاً."
+        )
+
+    if "@" not in email or len(email) > 150:
+        raise HTTPException(
+            status_code=400,
+            detail="البريد الإلكتروني غير صحيح."
+        )
+
+    if len(request.password) < 8:
+        raise HTTPException(
+            status_code=400,
+            detail="كلمة المرور يجب أن تكون 8 أحرف على الأقل."
+        )
+
+    if not SECRET_KEY:
+        raise HTTPException(
+            status_code=500,
+            detail="إعدادات تسجيل الدخول غير مكتملة."
+        )
+
+    try:
+        with get_db() as db:
+            cursor = db.execute("""
+                INSERT INTO users
+                (name, email, password_hash, created_at)
+                VALUES (?, ?, ?, ?)
+            """, (
+                name,
+                email,
+                hash_password(request.password),
+                current_time()
+            ))
+
+            user_id = cursor.lastrowid
+
+    except sqlite3.IntegrityError:
+        raise HTTPException(
+            status_code=409,
+            detail="هذا البريد الإلكتروني مسجل بالفعل."
+        )
+
+    token = create_token(email, "user")
+
+    return {
+        "message": "تم إنشاء الحساب بنجاح.",
+        "token": token,
+        "user": {
+            "id": user_id,
+            "name": name,
+            "email": email,
+            "role": "user"
+        }
+    }
+
+
+# =========================
+# تسجيل الدخول
+# =========================
+
+@app.post("/api/auth/login")
+async def login(request: LoginRequest):
+
+    email = request.email.strip().lower()
+
+    if not SECRET_KEY:
+        raise HTTPException(
+            status_code=500,
+            detail="إعدادات تسجيل الدخول غير مكتملة."
+        )
+
+    # التحقق من حساب المدير
+    if (
+        ADMIN_EMAIL
+        and ADMIN_PASSWORD
+        and email == ADMIN_EMAIL
+        and hmac.compare_digest(
+            request.password,
+            ADMIN_PASSWORD
+        )
+    ):
+        return {
+            "message": "تم تسجيل دخول المدير.",
+            "token": create_token(email, "admin"),
+            "user": {
+                "name": "Admin",
+                "email": email,
+                "role": "admin"
+            }
+        }
+
+    with get_db() as db:
+        user = db.execute(
+            "SELECT * FROM users WHERE email = ?",
+            (email,)
+        ).fetchone()
+
+        if not user or not verify_password(
+            request.password,
+            user["password_hash"]
+        ):
+            raise HTTPException(
+                status_code=401,
+                detail="البريد الإلكتروني أو كلمة المرور غير صحيحة."
+            )
+
+        db.execute(
+            "UPDATE users SET last_login = ? WHERE id = ?",
+            (current_time(), user["id"])
+        )
+
+    return {
+        "message": "تم تسجيل الدخول بنجاح.",
+        "token": create_token(email, "user"),
+        "user": {
+            "id": user["id"],
+            "name": user["name"],
+            "email": user["email"],
+            "role": "user"
+        }
+    }
+
+
+# =========================
+# معرفة الحساب الحالي
+# =========================
+
+@app.get("/api/auth/me")
+async def my_account(authorization: str = Header(None)):
+
+    account = get_current_user(authorization)
+
+    return {
+        "email": account["email"],
+        "role": account["role"]
+    }
+
+
+# =========================
+# لوحة تحكم المدير
+# =========================
+
+@app.get("/api/admin/users")
+async def admin_users(authorization: str = Header(None)):
+
+    account = get_current_user(authorization)
+
+    if (
+        account["role"] != "admin"
+        or account["email"] != ADMIN_EMAIL
+    ):
+        raise HTTPException(
+            status_code=403,
+            detail="ليس لديك صلاحية دخول لوحة التحكم."
+        )
+
+    with get_db() as db:
+        users = db.execute("""
+            SELECT id, name, email, created_at, last_login
+            FROM users
+            ORDER BY id DESC
+        """).fetchall()
+
+    return {
+        "total_users": len(users),
+        "users": [dict(user) for user in users]
+    }
+
+
+# =========================
 # المساعد الزراعي
+# =========================
+
 @app.post("/api/chat")
 async def chat(request: ChatRequest):
 
@@ -152,16 +515,12 @@ async def chat(request: ChatRequest):
 
     contents = []
 
-    # إضافة سجل المحادثة السابقة
     for item in request.history[-10:]:
-
         role = item.get("role")
 
-        # دعم أسماء الأدوار القادمة من الواجهة
         if role == "assistant":
             role = "model"
 
-        # دعم content و text
         message_text = item.get(
             "content",
             item.get("text", "")
@@ -170,27 +529,23 @@ async def chat(request: ChatRequest):
         if role in ("user", "model") and message_text:
             contents.append({
                 "role": role,
-                "parts": [
-                    {"text": str(message_text)}
-                ]
+                "parts": [{"text": str(message_text)}]
             })
 
-    # إضافة السؤال الحالي
     contents.append({
         "role": "user",
-        "parts": [
-            {"text": request.message}
-        ]
+        "parts": [{"text": request.message}]
     })
 
     answer = await ask_gemini(contents)
 
-    return {
-        "reply": answer
-    }
+    return {"reply": answer}
 
 
-# تشخيص أمراض النباتات بالصور
+# =========================
+# تشخيص أمراض النباتات
+# =========================
+
 @app.post("/api/diagnose")
 async def diagnose(file: UploadFile = File(...)):
 
@@ -208,7 +563,7 @@ async def diagnose(file: UploadFile = File(...)):
 
     image_data = await file.read()
 
-    if len(image_data) == 0:
+    if not image_data:
         raise HTTPException(
             status_code=400,
             detail="الصورة فارغة."
@@ -243,23 +598,19 @@ async def diagnose(file: UploadFile = File(...)):
     لا تقترح جرعات مبيدات خطرة أو غير موثوقة.
     """
 
-    contents = [
-        {
-            "role": "user",
-            "parts": [
-                {"text": prompt},
-                {
-                    "inline_data": {
-                        "mime_type": file.content_type,
-                        "data": encoded_image
-                    }
+    contents = [{
+        "role": "user",
+        "parts": [
+            {"text": prompt},
+            {
+                "inline_data": {
+                    "mime_type": file.content_type,
+                    "data": encoded_image
                 }
-            ]
-        }
-    ]
+            }
+        ]
+    }]
 
     answer = await ask_gemini(contents)
 
-    return {
-        "reply": answer
-    }
+    return {"reply": answer}
