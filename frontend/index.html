@@ -1,1 +1,312 @@
-<!-- AFA Frontend -->
+
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="theme-color" content="#f5f8f3">
+    <title>AFA | الذكاء الاصطناعي الزراعي</title>
+    <link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+<div class="app">
+
+    <aside class="sidebar" id="sidebar">
+        <div class="brand">
+            <div class="brand-logo">A</div>
+            <div>
+                <h2>AFA</h2>
+                <span>AI For Agriculture</span>
+            </div>
+            <button class="close-sidebar" id="closeSidebar">×</button>
+        </div>
+
+        <button class="new-chat" id="newChat">＋ محادثة جديدة</button>
+
+        <div class="side-label">القائمة الرئيسية</div>
+
+        <nav class="nav-menu">
+            <button class="nav-item active" data-page="home">⌂ <span>الرئيسية</span></button>
+            <button class="nav-item" data-page="discover">♧ <span>اكتشف النباتات</span></button>
+            <button class="nav-item" data-page="diagnose">⌕ <span>تشخيص الأمراض</span></button>
+            <button class="nav-item" data-page="care">❀ <span>العناية بالنباتات</span></button>
+            <button class="nav-item" data-page="assistant">✧ <span>المساعد الزراعي</span></button>
+        </nav>
+
+        <div class="side-label">المحادثات السابقة</div>
+        <div id="historyList" class="history-list"></div>
+
+        <div class="sidebar-bottom">
+            <button class="nav-item" data-page="settings">⚙ <span>الإعدادات</span></button>
+            <div class="profile">
+                <div class="avatar">A</div>
+                <div>
+                    <strong id="profileName">مستخدم AFA</strong>
+                    <small>عضو في AFA</small>
+                </div>
+            </div>
+        </div>
+    </aside>
+
+    <main class="main">
+
+        <header class="topbar">
+            <button class="menu-btn" id="menuBtn">☰</button>
+            <div class="breadcrumb">
+                AFA / <span id="pageName">الرئيسية</span>
+            </div>
+            <div class="top-actions">
+                <button id="themeBtn" title="تغيير المظهر">☾</button>
+            </div>
+        </header>
+
+        <!-- الرئيسية -->
+
+        <section class="page active" id="homePage">
+
+            <div class="welcome">
+                <span class="welcome-tag">✦ الذكاء الاصطناعي في خدمة الزراعة</span>
+                <h1>مرحباً بك في <span>AFA</span></h1>
+                <p>مساعدك الذكي لفهم النباتات وتشخيص مشكلاتها وتطوير خبرتك الزراعية.</p>
+            </div>
+
+            <div class="hero-card">
+                <div class="hero-content">
+                    <span>مستقبلك الزراعي يبدأ هنا</span>
+                    <h2>ازرع بذكاء، واعتنِ بنباتاتك بثقة.</h2>
+                    <p>استخدم أدوات AFA للحصول على معلومات وإرشادات زراعية بطريقة سهلة.</p>
+                    <button class="primary-btn" data-go="assistant">ابدأ المحادثة ←</button>
+                </div>
+                <div class="hero-plant">🌱</div>
+            </div>
+
+            <h2 class="section-title">اكتشف أدوات AFA</h2>
+
+            <div class="tools-grid">
+
+                <article class="tool-card" data-go="assistant">
+                    <div class="tool-icon">✧</div>
+                    <h3>المساعد الزراعي</h3>
+                    <p>اسأل عن الزراعة واحصل على إجابات وإرشادات.</p>
+                    <span>ابدأ الآن ←</span>
+                </article>
+
+                <article class="tool-card" data-go="diagnose">
+                    <div class="tool-icon">🔬</div>
+                    <h3>تشخيص الأمراض</h3>
+                    <p>ارفع صورة النبات لتحليل الأعراض الظاهرة.</p>
+                    <span>حلل صورة ←</span>
+                </article>
+
+                <article class="tool-card" data-go="discover">
+                    <div class="tool-icon">🌿</div>
+                    <h3>اكتشف النباتات</h3>
+                    <p>ابحث عن النباتات وتعرف على خصائصها.</p>
+                    <span>اكتشف الآن ←</span>
+                </article>
+
+                <article class="tool-card" data-go="care">
+                    <div class="tool-icon">💧</div>
+                    <h3>العناية بالنباتات</h3>
+                    <p>تعرف على أساسيات الري والإضاءة والتسميد.</p>
+                    <span>تعلم المزيد ←</span>
+                </article>
+
+            </div>
+
+            <div class="bottom-note">
+                <span>🌱</span>
+                <div>
+                    <strong>كل نبتة تستحق عناية أفضل</strong>
+                    <p>ابدأ رحلتك الزراعية مع AFA.</p>
+                </div>
+            </div>
+
+        </section>
+
+        <!-- المساعد الزراعي -->
+
+        <section class="page" id="assistantPage">
+
+            <div class="page-heading">
+                <span class="welcome-tag">✧ مساعدك الذكي</span>
+                <h1>المساعد الزراعي</h1>
+                <p>اكتب سؤالك وسأساعدك في فهم مشكلتك الزراعية.</p>
+            </div>
+
+            <div class="chat-container">
+
+                <div class="chat-messages" id="chatMessages">
+                    <div class="message bot-message">
+                        <div class="message-avatar">🌱</div>
+                        <div class="message-content">
+                            <strong>AFA Assistant</strong>
+                            <p>أهلاً بك! أنا مساعدك الزراعي الذكي. كيف أستطيع مساعدتك اليوم؟</p>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="chat-input-area">
+                    <textarea id="chatInput" placeholder="اكتب سؤالك الزراعي هنا..." rows="1"></textarea>
+                    <button id="sendBtn" class="send-btn">➤</button>
+                </div>
+
+                <p class="chat-disclaimer">
+                    الإجابات إرشادية ويجب التحقق من المعلومات الزراعية المهمة.
+                </p>
+
+            </div>
+        </section>
+
+        <!-- تشخيص الأمراض -->
+
+        <section class="page" id="diagnosePage">
+
+            <div class="page-heading">
+                <span class="welcome-tag">🔬 تحليل الصور</span>
+                <h1>تشخيص أمراض النباتات</h1>
+                <p>ارفع صورة واضحة للنبات حتى نحلل الأعراض الظاهرة.</p>
+            </div>
+
+            <div class="diagnose-card">
+
+                <label for="plantImage" class="upload-box">
+                    <div class="upload-icon">📷</div>
+                    <h3>ارفع صورة النبات</h3>
+                    <p>اضغط هنا لاختيار صورة من جهازك</p>
+                    <span>JPG / PNG / WEBP — حتى 8MB</span>
+                </label>
+
+                <input type="file" id="plantImage"
+                    accept="image/jpeg,image/png,image/webp" hidden>
+
+                <img id="imagePreview" class="image-preview" alt="صورة النبات">
+
+                <button class="primary-btn diagnose-btn" id="diagnoseBtn" disabled>
+                    ابدأ التحليل
+                </button>
+
+                <div id="diagnoseResult" class="result-box"></div>
+
+            </div>
+        </section>
+
+        <!-- اكتشف النباتات -->
+
+        <section class="page" id="discoverPage">
+
+            <div class="page-heading">
+                <span class="welcome-tag">🌿 عالم النباتات</span>
+                <h1>اكتشف النباتات</h1>
+                <p>ابحث عن النباتات وتعرف على احتياجاتها.</p>
+            </div>
+
+            <div class="search-box">
+                <input id="plantSearch" type="text" placeholder="ابحث عن نبات...">
+                <button id="searchBtn">بحث</button>
+            </div>
+
+            <div id="plantResults" class="plant-grid">
+
+                <article class="plant-card">
+                    <div class="plant-emoji">🌵</div>
+                    <h3>الصبار</h3>
+                    <p>يحتاج إلى ضوء جيد وري معتدل مع ترك التربة تجف بين مرات الري.</p>
+                </article>
+
+                <article class="plant-card">
+                    <div class="plant-emoji">🌻</div>
+                    <h3>عباد الشمس</h3>
+                    <p>يفضل ضوء الشمس المباشر وتربة جيدة التصريف.</p>
+                </article>
+
+                <article class="plant-card">
+                    <div class="plant-emoji">🌿</div>
+                    <h3>النعناع</h3>
+                    <p>يفضل تربة رطبة نسبياً وإضاءة جيدة.</p>
+                </article>
+
+                <article class="plant-card">
+                    <div class="plant-emoji">🌹</div>
+                    <h3>الورد</h3>
+                    <p>يحتاج إلى ضوء كافٍ وتربة جيدة التصريف وعناية منتظمة.</p>
+                </article>
+
+            </div>
+        </section>
+
+        <!-- العناية بالنباتات -->
+
+        <section class="page" id="carePage">
+
+            <div class="page-heading">
+                <span class="welcome-tag">💧 دليل الزراعة</span>
+                <h1>العناية بالنباتات</h1>
+                <p>تعلم أساسيات الحفاظ على صحة نباتاتك.</p>
+            </div>
+
+            <div class="care-grid">
+
+                <article class="care-card">
+                    <span>💧</span>
+                    <h3>الري</h3>
+                    <p>افحص رطوبة التربة قبل الري، فاحتياج النبات للماء يختلف حسب النوع والطقس.</p>
+                </article>
+
+                <article class="care-card">
+                    <span>☀️</span>
+                    <h3>الإضاءة</h3>
+                    <p>وفر للنبات كمية الضوء المناسبة لنوعه.</p>
+                </article>
+
+                <article class="care-card">
+                    <span>🌱</span>
+                    <h3>التربة</h3>
+                    <p>اختر تربة مناسبة تسمح بتصريف الماء ووصول الهواء إلى الجذور.</p>
+                </article>
+
+                <article class="care-card">
+                    <span>🧪</span>
+                    <h3>التسميد</h3>
+                    <p>استخدم سماداً مناسباً لنوع النبات ومرحلة نموه.</p>
+                </article>
+
+            </div>
+        </section>
+
+        <!-- الإعدادات -->
+
+        <section class="page" id="settingsPage">
+
+            <div class="page-heading">
+                <span class="welcome-tag">⚙ تخصيص الموقع</span>
+                <h1>الإعدادات</h1>
+                <p>تحكم في تجربتك داخل AFA.</p>
+            </div>
+
+            <div class="settings-card">
+
+                <label for="usernameInput">اسم المستخدم</label>
+                <input id="usernameInput" type="text" placeholder="اكتب اسمك">
+
+                <button class="primary-btn" id="saveName">حفظ الاسم</button>
+
+                <hr>
+
+                <button class="secondary-btn" id="clearHistory">
+                    مسح سجل المحادثات
+                </button>
+
+            </div>
+        </section>
+
+    </main>
+</div>
+
+<div class="mobile-overlay" id="mobileOverlay"></div>
+
+<script src="app.js"></script>
+
+</body>
+</html>
