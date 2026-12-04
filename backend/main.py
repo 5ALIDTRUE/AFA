@@ -2,13 +2,14 @@
 import os
 import base64
 import httpx
-import sqlite3
 import hashlib
 import hmac
 import secrets
 import json
 import time
+import psycopg
 
+from psycopg.rows import dict_row
 from pathlib import Path
 from datetime import datetime, timezone
 from dotenv import load_dotenv
@@ -30,7 +31,7 @@ ADMIN_EMAIL = os.getenv("ADMIN_EMAIL", "").strip().lower()
 ADMIN_PASSWORD = os.getenv("ADMIN_PASSWORD", "")
 SECRET_KEY = os.getenv("AFA_SECRET_KEY", "")
 
-DATABASE = BASE_DIR / "afa_users.db"
+DATABASE_URL = os.getenv("DATABASE_URL", "").strip()
 
 GEMINI_URL = (
     f"https://generativelanguage.googleapis.com/v1beta/"
@@ -40,7 +41,7 @@ GEMINI_URL = (
 app = FastAPI(
     title="AFA - AI For Agriculture",
     description="مساعد زراعي ذكي باستخدام الذكاء الاصطناعي",
-    version="2.0.0"
+    version="2.1.0"
 )
 
 app.add_middleware(
@@ -52,20 +53,26 @@ app.add_middleware(
 )
 
 # =========================
-# قاعدة بيانات المستخدمين
+# قاعدة بيانات PostgreSQL
 # =========================
 
 def get_db():
-    connection = sqlite3.connect(DATABASE)
-    connection.row_factory = sqlite3.Row
-    return connection
+    if not DATABASE_URL:
+        raise RuntimeError(
+            "DATABASE_URL غير موجود في Environment Variables"
+        )
+
+    return psycopg.connect(
+        DATABASE_URL,
+        row_factory=dict_row
+    )
 
 
 def initialize_database():
     with get_db() as db:
         db.execute("""
             CREATE TABLE IF NOT EXISTS users (
-                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                id BIGSERIAL PRIMARY KEY,
                 name TEXT NOT NULL,
                 email TEXT UNIQUE NOT NULL,
                 password_hash TEXT NOT NULL,
@@ -131,7 +138,7 @@ def create_token(email, role):
     if not SECRET_KEY:
         raise HTTPException(
             status_code=500,
-            detail="AFA_SECRET_KEY غير موجود في ملف .env"
+            detail="AFA_SECRET_KEY غير موجود في إعدادات البيئة."
         )
 
     payload = {
@@ -245,7 +252,7 @@ async def ask_gemini(contents):
     if not API_KEY:
         raise HTTPException(
             status_code=500,
-            detail="لم يتم إعداد مفتاح Gemini في ملف .env"
+            detail="لم يتم إعداد مفتاح Gemini."
         )
 
     payload = {
@@ -357,7 +364,8 @@ async def register(request: RegisterRequest):
             cursor = db.execute("""
                 INSERT INTO users
                 (name, email, password_hash, created_at)
-                VALUES (?, ?, ?, ?)
+                VALUES (%s, %s, %s, %s)
+                RETURNING id
             """, (
                 name,
                 email,
@@ -365,9 +373,9 @@ async def register(request: RegisterRequest):
                 current_time()
             ))
 
-            user_id = cursor.lastrowid
+            user_id = cursor.fetchone()["id"]
 
-    except sqlite3.IntegrityError:
+    except psycopg.errors.UniqueViolation:
         raise HTTPException(
             status_code=409,
             detail="هذا البريد الإلكتروني مسجل بالفعل."
@@ -424,7 +432,7 @@ async def login(request: LoginRequest):
 
     with get_db() as db:
         user = db.execute(
-            "SELECT * FROM users WHERE email = ?",
+            "SELECT * FROM users WHERE email = %s",
             (email,)
         ).fetchone()
 
@@ -438,7 +446,7 @@ async def login(request: LoginRequest):
             )
 
         db.execute(
-            "UPDATE users SET last_login = ? WHERE id = ?",
+            "UPDATE users SET last_login = %s WHERE id = %s",
             (current_time(), user["id"])
         )
 
