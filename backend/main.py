@@ -24,8 +24,18 @@ from pydantic import BaseModel
 BASE_DIR = Path(__file__).resolve().parent
 load_dotenv(BASE_DIR / ".env")
 
-API_KEY = os.getenv("GEMINI_API_KEY")
-MODEL = os.getenv("GEMINI_MODEL", "gemini-3.5-flash-lite")
+API_KEY = os.getenv("GEMINI_API_KEY", "").strip()
+
+# تنظيف اسم الموديل من المسافات أو models/ الزائدة
+MODEL = os.getenv(
+    "GEMINI_MODEL",
+    "gemini-3.5-flash-lite"
+).strip()
+
+if MODEL.startswith("models/"):
+    MODEL = MODEL[len("models/"):]
+
+MODEL = MODEL.strip()
 
 ADMIN_EMAIL = os.getenv("ADMIN_EMAIL", "").strip().lower()
 ADMIN_PASSWORD = os.getenv("ADMIN_PASSWORD", "")
@@ -34,14 +44,18 @@ SECRET_KEY = os.getenv("AFA_SECRET_KEY", "")
 DATABASE_URL = os.getenv("DATABASE_URL", "").strip()
 
 GEMINI_URL = (
-    f"https://generativelanguage.googleapis.com/v1beta/"
-    f"models/{MODEL}:generateContent"
+    f"https://generativelanguage.googleapis.com/"
+    f"v1beta/models/{MODEL}:generateContent"
 )
+
+# =========================
+# إنشاء التطبيق
+# =========================
 
 app = FastAPI(
     title="AFA - AI For Agriculture",
     description="مساعد زراعي ذكي باستخدام الذكاء الاصطناعي",
-    version="2.1.0"
+    version="2.2.0"
 )
 
 app.add_middleware(
@@ -199,6 +213,7 @@ def get_current_user(authorization):
         )
 
     token = authorization.replace("Bearer ", "", 1)
+
     return verify_token(token)
 
 
@@ -223,7 +238,7 @@ class ChatRequest(BaseModel):
 
 
 # =========================
-# إعداد Gemini
+# إعداد المساعد الزراعي
 # =========================
 
 SYSTEM_PROMPT = """
@@ -248,34 +263,59 @@ SYSTEM_PROMPT = """
 """
 
 
+# =========================
+# الاتصال بـ Gemini
+# =========================
+
 async def ask_gemini(contents):
+
     if not API_KEY:
         raise HTTPException(
             status_code=500,
             detail="لم يتم إعداد مفتاح Gemini."
         )
 
+    if not MODEL:
+        raise HTTPException(
+            status_code=500,
+            detail="اسم موديل Gemini غير موجود."
+        )
+
     payload = {
-        "system_instruction": {
-            "parts": [{"text": SYSTEM_PROMPT}]
+        "systemInstruction": {
+            "parts": [
+                {
+                    "text": SYSTEM_PROMPT
+                }
+            ]
         },
         "contents": contents,
         "generationConfig": {
-            "temperature": 0.7,
             "maxOutputTokens": 2048
         }
     }
 
+    headers = {
+        "Content-Type": "application/json",
+        "x-goog-api-key": API_KEY
+    }
+
     try:
         async with httpx.AsyncClient(timeout=90) as client:
+
             response = await client.post(
                 GEMINI_URL,
-                params={"key": API_KEY},
+                headers=headers,
                 json=payload
             )
 
         if response.status_code != 200:
-            print("Gemini error:", response.text)
+
+            print(
+                "Gemini error:",
+                response.status_code,
+                response.text
+            )
 
             raise HTTPException(
                 status_code=502,
@@ -284,7 +324,33 @@ async def ask_gemini(contents):
 
         data = response.json()
 
-        return data["candidates"][0]["content"]["parts"][0]["text"]
+        candidates = data.get("candidates", [])
+
+        if not candidates:
+            print("Gemini returned no candidates:", data)
+
+            raise HTTPException(
+                status_code=502,
+                detail="لم يصل رد من الذكاء الاصطناعي."
+            )
+
+        parts = candidates[0].get(
+            "content", {}
+        ).get("parts", [])
+
+        answer = "".join(
+            part.get("text", "")
+            for part in parts
+            if part.get("text")
+        )
+
+        if not answer:
+            raise HTTPException(
+                status_code=502,
+                detail="وصل رد فارغ من الذكاء الاصطناعي."
+            )
+
+        return answer
 
     except httpx.TimeoutException:
         raise HTTPException(
@@ -298,12 +364,6 @@ async def ask_gemini(contents):
             detail="تعذر الاتصال بخدمة الذكاء الاصطناعي."
         )
 
-    except (KeyError, IndexError, TypeError):
-        raise HTTPException(
-            status_code=502,
-            detail="لم يصل رد صالح من الذكاء الاصطناعي."
-        )
-
 
 # =========================
 # الصفحة الرئيسية
@@ -313,7 +373,9 @@ async def ask_gemini(contents):
 async def home():
     return {
         "message": "Welcome to AFA",
-        "status": "running"
+        "project": "AI For Agriculture",
+        "status": "running",
+        "version": "2.2.0"
     }
 
 
@@ -326,7 +388,7 @@ async def health():
 
 
 # =========================
-# إنشاء حساب
+# إنشاء حساب جديد
 # =========================
 
 @app.post("/api/auth/register")
@@ -361,6 +423,7 @@ async def register(request: RegisterRequest):
 
     try:
         with get_db() as db:
+
             cursor = db.execute("""
                 INSERT INTO users
                 (name, email, password_hash, created_at)
@@ -410,7 +473,7 @@ async def login(request: LoginRequest):
             detail="إعدادات تسجيل الدخول غير مكتملة."
         )
 
-    # التحقق من حساب المدير
+    # حساب المدير
     if (
         ADMIN_EMAIL
         and ADMIN_PASSWORD
@@ -431,6 +494,7 @@ async def login(request: LoginRequest):
         }
 
     with get_db() as db:
+
         user = db.execute(
             "SELECT * FROM users WHERE email = %s",
             (email,)
@@ -467,7 +531,9 @@ async def login(request: LoginRequest):
 # =========================
 
 @app.get("/api/auth/me")
-async def my_account(authorization: str = Header(None)):
+async def my_account(
+    authorization: str = Header(None)
+):
 
     account = get_current_user(authorization)
 
@@ -482,7 +548,9 @@ async def my_account(authorization: str = Header(None)):
 # =========================
 
 @app.get("/api/admin/users")
-async def admin_users(authorization: str = Header(None)):
+async def admin_users(
+    authorization: str = Header(None)
+):
 
     account = get_current_user(authorization)
 
@@ -496,6 +564,7 @@ async def admin_users(authorization: str = Header(None)):
         )
 
     with get_db() as db:
+
         users = db.execute("""
             SELECT id, name, email, created_at, last_login
             FROM users
@@ -524,6 +593,10 @@ async def chat(request: ChatRequest):
     contents = []
 
     for item in request.history[-10:]:
+
+        if not isinstance(item, dict):
+            continue
+
         role = item.get("role")
 
         if role == "assistant":
@@ -535,27 +608,40 @@ async def chat(request: ChatRequest):
         )
 
         if role in ("user", "model") and message_text:
+
             contents.append({
                 "role": role,
-                "parts": [{"text": str(message_text)}]
+                "parts": [
+                    {
+                        "text": str(message_text)
+                    }
+                ]
             })
 
     contents.append({
         "role": "user",
-        "parts": [{"text": request.message}]
+        "parts": [
+            {
+                "text": request.message.strip()
+            }
+        ]
     })
 
     answer = await ask_gemini(contents)
 
-    return {"reply": answer}
+    return {
+        "reply": answer
+    }
 
 
 # =========================
-# تشخيص أمراض النباتات
+# تشخيص أمراض النباتات بالصور
 # =========================
 
 @app.post("/api/diagnose")
-async def diagnose(file: UploadFile = File(...)):
+async def diagnose(
+    file: UploadFile = File(...)
+):
 
     allowed_types = [
         "image/jpeg",
@@ -606,19 +692,25 @@ async def diagnose(file: UploadFile = File(...)):
     لا تقترح جرعات مبيدات خطرة أو غير موثوقة.
     """
 
-    contents = [{
-        "role": "user",
-        "parts": [
-            {"text": prompt},
-            {
-                "inline_data": {
-                    "mime_type": file.content_type,
-                    "data": encoded_image
+    contents = [
+        {
+            "role": "user",
+            "parts": [
+                {
+                    "text": prompt
+                },
+                {
+                    "inlineData": {
+                        "mimeType": file.content_type,
+                        "data": encoded_image
+                    }
                 }
-            }
-        ]
-    }]
+            ]
+        }
+    ]
 
     answer = await ask_gemini(contents)
 
-    return {"reply": answer}
+    return {
+        "reply": answer
+    }
